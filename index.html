@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>আমার হিসাব খাতা</title>
+<meta name="theme-color" content="#9d1f2b">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap">
+<style>
+[hidden]{display:none!important}
+body{margin:0}
+#auth{display:flex;flex-direction:column;gap:10px}
+/* লাল হালখাতা: এক কলামের খাতা, উপরে বাকি, নিচে তারিখ ধরে পাতা */
+:root{--bg:#f3f4f2;--card:#fff;--fg:#1d2321;--mute:#66706c;--line:#dde1de;--cover:#9d1f2b;--on:#fff;--due:#b3202e;--paid:#146c43}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#141716;--card:#1e2321;--fg:#e8ecea;--mute:#9aa49f;--line:#303735;--cover:#7e1b25;--on:#fff;--due:#ff7d86;--paid:#5fd39a;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#141716;--card:#1e2321;--fg:#e8ecea;--mute:#9aa49f;--line:#303735;--cover:#7e1b25;--on:#fff;--due:#ff7d86;--paid:#5fd39a;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:16px/1.5 'Hind Siliguri',sans-serif}
+.wrap{max-width:520px;margin:0 auto;padding-block:12px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:12px}
+h1{margin:0;font-size:22px}
+button,input,textarea{font:inherit;color:inherit}
+button{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:10px 14px;cursor:pointer}
+button.main{background:var(--cover);color:var(--on);border-color:var(--cover);font-weight:600}
+button:disabled{opacity:.5}
+:focus-visible{outline:2px solid var(--due);outline-offset:2px}
+input,textarea{width:100%;box-sizing:border-box;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;min-width:0}
+.tabs,.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tabs [aria-pressed=true]{border-color:var(--cover);box-shadow:inset 0 -3px var(--cover);font-weight:700}
+.cover{background:var(--cover);color:var(--on);border-radius:12px;padding:16px}
+.cover b{display:block;font-size:34px;line-height:1.3;font-variant-numeric:tabular-nums}
+.list{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.row{display:flex;justify-content:space-between;gap:12px;width:100%;border:0;border-radius:0;border-bottom:1px solid var(--line);background:none;text-align:left;padding:10px 14px;box-sizing:border-box}
+.row:last-child{border-bottom:0}
+.row span:first-child{min-width:0;overflow-wrap:anywhere}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.head{font-weight:700;background:var(--bg)}
+.due{color:var(--due)}.paid{color:var(--paid)}.mute{color:var(--mute);font-size:14px}
+#sheet{background:var(--card);border:2px solid var(--cover);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.item{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:8px}
+textarea{min-height:45vh;resize:vertical}
+#msg{color:var(--due);margin:0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>আমার হিসাব খাতা</h1>
+  <div id="auth" hidden>
+    <input id="email" type="email" placeholder="ইমেইল" aria-label="ইমেইল" autocomplete="email">
+    <input id="pass" type="password" placeholder="পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)" aria-label="পাসওয়ার্ড" autocomplete="current-password">
+    <button class="main" id="login">লগইন</button>
+    <button id="signup">নতুন অ্যাকাউন্ট খুলুন</button>
+    <button id="forgot">পাসওয়ার্ড ভুলে গেছি</button>
+  </div>
+  <div class="tabs" id="tabs" hidden><button id="tabH" aria-pressed="true">হিসাব</button><button id="tabN" aria-pressed="false">লেখালেখি</button></div>
+  <p id="msg" role="status">আপনার খাতা খোলা হচ্ছে…</p>
+  <div id="sheet" hidden></div>
+  <div id="view" style="display:flex;flex-direction:column;gap:12px"></div>
+  <button id="logout" hidden>লগআউট</button>
+</div>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+const firebaseConfig={
+  apiKey:"AIzaSyDa5un9nBogSQy0Tp-GejtihWLBu4PZY_E",
+  authDomain:"amar-hisab-719c2.firebaseapp.com",
+  projectId:"amar-hisab-719c2",
+  storageBucket:"amar-hisab-719c2.firebasestorage.app",
+  messagingSenderId:"644570335497",
+  appId:"1:644570335497:web:f4d667e956d306c96f6bd8"
+};
+const $=id=>document.getElementById(id);
+let col=null,docs={},ready=false,tab='h',shop=null;
+const bn=n=>new Intl.NumberFormat('bn-BD',{maximumFractionDigits:2}).format(n);
+const tk=n=>'৳'+bn(n);
+const num=s=>{const t=String(s).replace(/[০-৯]/g,d=>'০১২৩৪৫৬৭৮৯'.indexOf(d)).replace(/[,\s৳]/g,'');return /^\d+(\.\d+)?$/.test(t)?Number(t):NaN};
+const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const dayName=s=>{const y=new Date();y.setDate(y.getDate()-1);const f=new Date(s+'T00:00').toLocaleDateString('bn-BD',{day:'numeric',month:'long',year:'numeric'});return s===iso(new Date())?'আজ, '+f:s===iso(y)?'গতকাল, '+f:f};
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+function el(tag,props={},...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids.filter(k=>k!=null&&k!==false));return e}
+const btn=(text,fn,cls)=>el('button',{type:'button',className:cls||'',onclick:fn},text);
+const all=t=>Object.entries(docs).filter(([,d])=>d.t===t).map(([id,d])=>({id,...d}));
+const entries=sid=>all('month').filter(m=>m.shop===sid).flatMap(m=>Object.entries(m.e||{}).filter(([,v])=>v).map(([id,v])=>({id,doc:m.id,...v}))).sort((a,b)=>a.d.localeCompare(b.d)||a.at-b.at);
+const totals=list=>list.reduce((t,x)=>(t[x.k]+=Math.round(x.a*100),t),{buy:0,pay:0});
+const due=t=>(t.buy-t.pay)/100;
+const dueText=v=>v<0?'অগ্রিম '+tk(-v):tk(v);
+
+function close(){$('sheet').hidden=true;$('sheet').replaceChildren()}
+function open(title,fields,onSave,onDelete){
+  const s=$('sheet'),err=el('div',{className:'due'});
+  const save=btn('সেভ করুন',async()=>{save.disabled=true;err.textContent='';
+    try{const bad=await onSave();if(bad){err.textContent=bad;save.disabled=false}else close()}
+    catch(e){err.textContent='সেভ হয়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।';save.disabled=false}},'main');
+  let del=null;
+  if(onDelete){let sure=false;del=btn('মুছুন',async()=>{if(!sure){sure=true;del.textContent='আবার চাপলে মুছে যাবে';return}
+    try{await onDelete();close()}catch(e){err.textContent='মোছা যায়নি। আবার চেষ্টা করুন।'}},'due')}
+  s.replaceChildren(el('strong',{},title),...fields,err,el('div',{className:'two'},btn('বাতিল',close),save),del||'');
+  s.hidden=false;s.scrollIntoView({block:'nearest'});
+}
+const input=(ph,val='',type='text')=>el('input',{placeholder:ph,value:val,type,ariaLabel:ph});
+const money=(ph,val='')=>Object.assign(input(ph,val),{inputMode:'decimal'});
+
+async function putEntries(sid,date,list){
+  const id='m-'+sid+'-'+date.slice(0,7),e={};
+  list.forEach(([k,v])=>e[k]=v);
+  if(docs[id])await col.doc(id).update({e});else await col.doc(id).set({t:'month',shop:sid,e});
+}
+function addBuy(){
+  const date=input('তারিখ',iso(new Date()),'date'),box=el('div',{style:'display:flex;flex-direction:column;gap:8px'}),sum=el('strong');
+  const rows=[],recount=()=>sum.textContent='মোট: '+tk(rows.reduce((t,[,p])=>t+(num(p.value)||0),0));
+  const add=()=>{const n=input('জিনিসের নাম'),p=money('দাম');p.oninput=recount;rows.push([n,p]);box.append(el('div',{className:'item'},n,p));return n};
+  add();add();add();recount();
+  const sid=shop;
+  open('আজ কী কী সদাই নিলেন',[date,box,btn('+ আরেকটা জিনিস',()=>add().focus()),sum],async()=>{
+    const list=[];let at=Date.now();
+    for(const [n,p] of rows){if(!n.value.trim()&&!p.value.trim())continue;
+      if(!n.value.trim()||!(num(p.value)>0))return 'প্রতিটা লাইনে নাম ও দাম দুটোই ঠিকমতো লিখুন।';
+      list.push([uid(),{k:'buy',d:date.value,n:n.value.trim(),a:num(p.value),at:at++}])}
+    if(!list.length||!date.value)return 'তারিখ এবং অন্তত একটা জিনিস লিখুন।';
+    await putEntries(sid,date.value,list)});
+}
+function addPay(){
+  const date=input('তারিখ',iso(new Date()),'date'),a=money('কত টাকা দিলেন'),left=el('strong'),sid=shop;
+  const now=due(totals(entries(sid)));
+  a.oninput=()=>left.textContent='দেওয়ার পর বাকি: '+dueText(Math.round((now-(num(a.value)||0))*100)/100);a.oninput();
+  open('টাকা জমা',[date,a,left],async()=>{
+    if(!date.value||!(num(a.value)>0))return 'তারিখ ও টাকার পরিমাণ লিখুন।';
+    await putEntries(sid,date.value,[[uid(),{k:'pay',d:date.value,n:'জমা',a:num(a.value),at:Date.now()}]])});
+}
+function editEntry(x){
+  const n=input('বিবরণ',x.n),a=money('টাকা',String(x.a));
+  open(dayName(x.d),[n,a],async()=>{
+    if(!n.value.trim()||!(num(a.value)>0))return 'বিবরণ ও টাকা লিখুন।';
+    await col.doc(x.doc).update({e:{[x.id]:{k:x.k,d:x.d,at:x.at,n:n.value.trim(),a:num(a.value)}}})},
+    ()=>col.doc(x.doc).update({e:{[x.id]:null}}));
+}
+function editShop(s){
+  const n=input('দোকানের নাম',s?s.name:'');
+  open(s?'দোকানের নাম বদলান':'নতুন দোকান',[n],async()=>{
+    if(!n.value.trim())return 'দোকানের নাম লিখুন।';
+    await col.doc(s?s.id:'s-'+uid()).set({t:'shop',name:n.value.trim()})},
+    s&&(async()=>{for(const m of all('month').filter(m=>m.shop===s.id))await col.doc(m.id).delete();await col.doc(s.id).delete();shop=null;render()}));
+}
+function editNote(x){
+  const t=input('শিরোনাম',x?x.title:''),b=el('textarea',{placeholder:'এখানে লিখুন…',ariaLabel:'লেখা',value:x?x.body:''}),id=x?x.id:'n-'+uid();
+  open(x?'লেখা':'নতুন লেখা',[t,b],async()=>{
+    if(!t.value.trim()&&!b.value.trim())return 'কিছু লিখুন।';
+    await col.doc(id).set({t:'note',title:t.value.trim(),body:b.value,at:Date.now()})},x&&(()=>col.doc(id).delete()));
+}
+const row=(l,r,fn,cls)=>el(fn?'button':'div',{className:'row '+(cls||''),onclick:fn||null},el('span',{},l),el('span',{className:'num'},r));
+
+function render(){
+  $('tabH').ariaPressed=String(tab==='h');$('tabN').ariaPressed=String(tab==='n');
+  const v=$('view');if(!ready){v.replaceChildren();return}
+  if(tab==='n'){
+    const notes=all('note').sort((a,b)=>b.at-a.at);
+    v.replaceChildren(btn('+ নতুন লেখা',()=>editNote(),'main'),notes.length?el('div',{className:'list'},...notes.map(x=>row(x.title||x.body.slice(0,40),new Date(x.at).toLocaleDateString('bn-BD',{day:'numeric',month:'short'}),()=>editNote(x)))):el('p',{className:'mute'},'এখনো কিছু লেখা হয়নি।'));return}
+  const s=all('shop').find(x=>x.id===shop);
+  if(!s){
+    shop=null;const shops=all('shop').map(x=>({...x,due:due(totals(entries(x.id)))}));
+    const total=shops.reduce((t,x)=>t+Math.max(0,x.due),0);
+    v.replaceChildren(el('div',{className:'cover'},'সব দোকানে মোট বাকি',el('b',{},tk(total))),btn('+ নতুন দোকান',()=>editShop(),'main'),
+      shops.length?el('div',{className:'list'},...shops.map(x=>row(x.name,dueText(x.due),()=>{close();shop=x.id;render()}))):el('p',{className:'mute'},'শুরু করতে আপনার দোকানের নাম যোগ করুন।'));return}
+  const list=entries(s.id),t=totals(list),days={};let run=0;
+  list.forEach(x=>(days[x.d]=days[x.d]||[]).push(x));
+  const pages=Object.keys(days).sort().map(d=>{const dt=totals(days[d]);run+=dt.buy-dt.pay;
+    return el('div',{className:'list'},row(dayName(d),dt.buy?'সদাই '+tk(dt.buy/100):'',null,'head'),
+      ...days[d].map(x=>row(x.n,(x.k==='pay'?'− ':'')+tk(x.a),()=>editEntry(x),x.k==='pay'?'paid':'')),
+      row('এদিন শেষে বাকি',dueText(run/100),null,'due'))}).reverse();
+  v.replaceChildren(btn('← সব দোকান',()=>{close();shop=null;render()}),
+    el('div',{className:'cover'},s.name+' — এখন বাকি',el('b',{},dueText(due(t))),'মোট নিয়েছি '+tk(t.buy/100)+' · মোট দিয়েছি '+tk(t.pay/100)),
+    el('div',{className:'two'},btn('+ সদাই লিখুন',addBuy,'main'),btn('টাকা জমা দিন',addPay)),
+    ...(pages.length?pages:[el('p',{className:'mute'},'এখনো কোনো সদাই লেখা হয়নি।')]),
+    btn('দোকানের নাম বদলান বা মুছুন',()=>editShop(s)));
+}
+$('tabH').onclick=()=>{close();tab='h';shop=null;render()};
+$('tabN').onclick=()=>{close();tab='n';render()};
+const fail=m=>{$('msg').hidden=false;$('msg').textContent=m};
+function show(user){$('auth').hidden=!!user;$('tabs').hidden=!user;$('logout').hidden=!user}
+// ইন্টারনেট না থাকলেও যেন সেভ বাটন আটকে না থাকে, তাই সার্ভারের উত্তরের জন্য অপেক্ষা করা হয় না
+const later=p=>{p.catch(()=>fail('শেষ পরিবর্তনটি সেভ হয়নি। আবার চেষ্টা করুন।'));return Promise.resolve()};
+function wrap(ref){return{doc:id=>{const d=ref.doc(id),put=x=>later(d.set(x,{merge:true}));return{set:put,update:put,delete:()=>later(d.delete())}}}}
+if(!window.firebase){fail('ইন্টারনেট সংযোগ দিয়ে অ্যাপটি আবার খুলুন।')}else{
+  firebase.initializeApp(firebaseConfig);
+  const auth=firebase.auth(),db=firebase.firestore();
+  db.enablePersistence().catch(()=>{});
+  let stop=null;
+  auth.onAuthStateChanged(user=>{
+    if(stop){stop();stop=null}
+    close();docs={};ready=false;shop=null;tab='h';show(user);render();
+    if(!user){$('msg').hidden=true;return}
+    fail('আপনার খাতা খোলা হচ্ছে…');
+    const ref=db.collection('users').doc(user.uid).collection('data');
+    col=wrap(ref);
+    stop=ref.onSnapshot({includeMetadataChanges:true},q=>{
+      docs={};q.docs.forEach(d=>docs[d.id]=d.data());
+      if(!q.metadata.fromCache||q.size){ready=true;$('msg').hidden=true}
+      render()},()=>fail('খাতা আনা যায়নি। Firebase-এর Rules ঠিক আছে কিনা দেখুন।'));
+  });
+  const errors={'auth/invalid-email':'ইমেইল ঠিকভাবে লিখুন।','auth/email-already-in-use':'এই ইমেইলে অ্যাকাউন্ট আছে, লগইন করুন।','auth/weak-password':'পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের দিন।','auth/invalid-credential':'ইমেইল বা পাসওয়ার্ড ভুল।','auth/missing-password':'পাসওয়ার্ড লিখুন।','auth/network-request-failed':'ইন্টারনেট সংযোগ নেই।'};
+  const act=fn=>async()=>{$('msg').hidden=true;try{await fn($('email').value.trim(),$('pass').value)}catch(e){fail(errors[e.code]||'হয়নি: '+e.code)}};
+  $('login').onclick=act((e,p)=>auth.signInWithEmailAndPassword(e,p));
+  $('signup').onclick=act((e,p)=>auth.createUserWithEmailAndPassword(e,p));
+  $('forgot').onclick=act(async e=>{await auth.sendPasswordResetEmail(e);fail('অ্যাকাউন্ট থাকলে পাসওয়ার্ড বদলানোর লিংক ইমেইলে যাবে।')});
+  $('logout').onclick=()=>{$('pass').value='';auth.signOut()};
+}
+</script>
+
+</body>
+</html>
