@@ -56,6 +56,16 @@ nav button.on{color:var(--c);font-weight:700}
 .qr{width:100%;max-width:320px;margin:0 auto;border-radius:12px;background:#fff;padding:10px}
 .dot{width:40px;height:40px;border-radius:50%;border:3px solid var(--card)}
 .dot.on{outline:3px solid var(--fg)}
+.slides{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding:12px;scrollbar-width:none}
+.slide{flex:0 0 88%;scroll-snap-align:center;position:relative;padding:0;border:0;overflow:hidden;border-radius:14px;aspect-ratio:2/1;background:var(--bg)}
+.slide:only-child{flex-basis:100%}
+.slide img{width:100%;height:100%;object-fit:contain;display:block}
+.slide span{position:absolute;left:8px;bottom:8px;background:var(--c);color:#fff;border-radius:20px;padding:2px 12px;font-weight:600;font-size:14px}
+.goods{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.good{display:flex;flex-direction:column;align-items:stretch;text-align:left;padding:8px;border-radius:14px;gap:4px;min-width:0;overflow-wrap:anywhere}
+.good img,.good .ph{width:100%;aspect-ratio:1;object-fit:contain;border-radius:10px;background:var(--bg);display:grid;place-items:center;color:var(--mute);font-size:13px}
+.good b{color:var(--c);font-size:18px}
+.good small{color:var(--mute)}
 </style>
 </head>
 <body>
@@ -104,7 +114,10 @@ const ICONS={
   chat:'M4 4h16v12H9l-5 4zM8 9h8M8 12h5',
   list:'M8 6h13M8 12h13M8 18h13M3 6h1M3 12h1M3 18h1',
   home:'M5 4h13v17H7a2 2 0 0 1-2-2zM9 4v13',
-  gear:'M4 7h16M4 12h16M4 17h16'
+  gear:'M4 7h16M4 12h16M4 17h16',
+  electric:'M13 2L4 14h7l-1 8 10-12h-7z',
+  grocery:'M5 8h14l-1 13H6zM9 8V6a3 3 0 0 1 6 0v2',
+  other:'M12 3l9 5v8l-9 5-9-5V8zM3 8l9 5 9-5M12 13v8'
 };
 function icon(name){const ns='http://www.w3.org/2000/svg',s=document.createElementNS(ns,'svg'),p=document.createElementNS(ns,'path');s.setAttribute('viewBox','0 0 24 24');s.setAttribute('aria-hidden','true');p.setAttribute('d',ICONS[name]);s.append(p);return s}
 
@@ -195,6 +208,38 @@ function send(sid){
     navigator.share?btn('অন্য অ্যাপে শেয়ার করুন',()=>navigator.share({text:text.value}).catch(()=>{})):''].filter(Boolean));
 }
 
+/* মালামাল */
+const CATS={electric:'ইলেকট্রিক',grocery:'মুদি মালামাল',other:'অন্যান্য মালামাল'};
+const goods=cat=>all('item').filter(x=>!cat||x.cat===cat).sort((a,b)=>b.at-a.at);
+const shrink=file=>new Promise((ok,no)=>{const img=new Image(),url=URL.createObjectURL(file);
+  img.onload=()=>{const k=Math.min(1,600/Math.max(img.width,img.height)),c=el('canvas',{width:img.width*k,height:img.height*k}),g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);ok(c.toDataURL('image/jpeg',0.7))};
+  img.onerror=()=>{URL.revokeObjectURL(url);no()};img.src=url});
+function editItem(cat,x){
+  const n=input('মালের নাম',x?x.name:''),info=input('পরিমাণ বা বিবরণ (যেমন ১ কেজি)',x?x.info:''),p=money('দাম (টাকা)',x?String(x.price):'');
+  const file=el('input',{type:'file',accept:'image/*',ariaLabel:'মালের ছবি'});
+  open(x?'মাল বদলান':'নতুন মাল · '+CATS[cat],[n,info,p,el('span',{},x&&x.img?'নতুন ছবি দিতে চাইলে বাছুন':'মালের ছবি'),file],async()=>{
+    if(!n.value.trim()||!(num(p.value)>0))return 'নাম ও দাম ঠিকভাবে লিখুন।';
+    let img=x?x.img||'':'';
+    if(file.files[0]){try{img=await shrink(file.files[0])}catch(e){return 'ছবিটা খোলা যায়নি। অন্য ছবি দিন।'}
+      if(img.length>700000)return 'ছবিটা অনেক বড়। কেটে (crop) আবার দিন।'}
+    await col.doc(x?x.id:'i-'+uid()).set({t:'item',cat,name:n.value.trim(),info:info.value.trim(),price:num(p.value),img,at:x?x.at:Date.now()})},
+    x&&(()=>col.doc(x.id).delete()));
+}
+function catPage(cat){
+  const list=goods(cat);
+  return [btn('+ নতুন মাল যোগ করুন',()=>editItem(cat),'main'),list.length?el('div',{className:'goods'},list.map(x=>el('button',{type:'button',className:'good',onclick:()=>editItem(cat,x)},
+    x.img?el('img',{src:x.img,alt:x.name}):el('span',{className:'ph'},'ছবি নেই'),el('span',{},x.name),x.info?el('small',{},x.info):'',el('b',{},tk(x.price))))):empty('এখনো কোনো মাল যোগ করা হয়নি।')];
+}
+function slider(){
+  const list=goods().filter(x=>x.img).slice(0,10);
+  if(!list.length)return box([el('div',{style:'padding:22px 14px',className:'col'},empty('এখানে মালামালের ছবি দেখা যাবে।'),btn('ছবিসহ মাল যোগ করুন',()=>go('grocery')))]);
+  return box([el('div',{className:'slides'},list.map(x=>el('button',{type:'button',className:'slide',onclick:()=>go(x.cat)},el('img',{src:x.img,alt:x.name}),el('span',{},x.name+' · '+tk(x.price)))))]);
+}
+// ছবিগুলো ৩ সেকেন্ড পরপর নিজে সরবে
+setInterval(()=>{const s=document.querySelector('.slides');if(!s||document.hidden||!$('veil').hidden||s.children.length<2)return;
+  const w=s.children[1].offsetLeft-s.children[0].offsetLeft,end=s.scrollLeft>=s.scrollWidth-s.clientWidth-4;
+  s.scrollTo({left:end?0:s.scrollLeft+w,behavior:'smooth'})},3000);
+
 /* পাতা */
 const setMode=m=>col.doc('profile').set({mode:m});
 const modeCard=()=>box([el('div',{style:'padding:14px',className:'col'},el('strong',{},'আপনি কীভাবে ব্যবহার করবেন?'),
@@ -222,9 +267,13 @@ const PAGES={
   '':()=>{
     const tile=(ic,label,fn)=>el('button',{className:'tile',onclick:fn},icon(ic),label);
     return [!prof().mode&&!people().length?modeCard():'',box([el('div',{className:'grid'},tile('people',L('ব্যক্তিগত লেনদেন','কাস্টমার'),()=>go('people')),tile('pay',L('টাকা দিয়েছি','টাকা পেয়েছি'),()=>go('paid')),tile('note','সাধারণ নোট',()=>go('notes')),
-      tile('qr','আমার QR কোড',()=>go('qr')),tile('chat','মেসেজ পাঠান',()=>send()),tile('list','সব লেনদেন',()=>go('all')))]),totals(),...searchList()];
+      tile('qr','আমার QR কোড',()=>go('qr')),tile('chat','মেসেজ পাঠান',()=>send()),tile('list','সব লেনদেন',()=>go('all')),
+      ...Object.entries(CATS).map(([k,label])=>tile(k,label,()=>go(k))))]),slider(),...searchList()];
   },
   people:()=>[totals(),...searchList()],
+  electric:()=>catPage('electric'),
+  grocery:()=>catPage('grocery'),
+  other:()=>catPage('other'),
   paid:()=>{
     const list=entries().filter(x=>x.k==='pay').reverse(),days={};list.forEach(x=>(days[x.d]=days[x.d]||[]).push(x));
     return [btn(L('+ টাকা দিলাম','+ টাকা পেলাম'),()=>addPay(),'main'),el('strong',{},L('সব মিলিয়ে দিয়েছি ','সব মিলিয়ে পেয়েছি ')+tk(sumOf(list,'pay'))),
@@ -261,7 +310,7 @@ const PAGES={
       btn('লগআউট',()=>{$('pass').value='';go('');firebase.auth().signOut()},'due')];
   }
 };
-const TITLES={people:'ব্যক্তিগত লেনদেন',paid:'টাকা দিয়েছি',all:'সব লেনদেন',notes:'সাধারণ নোট',qr:'আমার QR কোড',settings:'সেটিংস'};
+const TITLES={people:'ব্যক্তিগত লেনদেন',paid:'টাকা দিয়েছি',all:'সব লেনদেন',notes:'সাধারণ নোট',qr:'আমার QR কোড',settings:'সেটিংস',...CATS};
 // সপ্তাহ শুরু শনিবার থেকে
 const weekStart=d=>{const x=new Date(d+'T00:00');x.setDate(x.getDate()-(x.getDay()+1)%7);return iso(x)};
 const short=d=>new Date(d+'T00:00').toLocaleDateString('bn-BD',{day:'numeric',month:'short'});
