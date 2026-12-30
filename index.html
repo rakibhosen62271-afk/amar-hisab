@@ -92,7 +92,7 @@ const num=s=>{const t=eng(s).replace(/[,\s৳]/g,'');return /^\d+(\.\d+)?$/.test
 const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const dayName=s=>{const y=new Date();y.setDate(y.getDate()-1);const f=new Date(s+'T00:00').toLocaleDateString('bn-BD',{day:'numeric',month:'long',year:'numeric'});return s===iso(new Date())?'আজ, '+f:s===iso(y)?'গতকাল, '+f:f};
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
-function el(tag,props={},...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids.flat().filter(k=>k!=null&&k!==false&&k!==''));return e}
+function el(tag,props={},...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids.flat(Infinity).filter(k=>k!=null&&k!==false&&k!==''));return e}
 const btn=(text,fn,cls)=>el('button',{type:'button',className:cls||'',onclick:fn},text);
 const input=(ph,val='',type='text')=>el('input',{placeholder:ph,ariaLabel:ph,type,value:val});
 const money=(ph,val='')=>Object.assign(input(ph,val),{inputMode:'decimal'});
@@ -120,13 +120,17 @@ const pname=id=>(docs[id]||{}).name||'';
 const people=()=>all('shop').sort((a,b)=>a.name.localeCompare(b.name,'bn'));
 
 /* ফর্ম */
-function close(){$('veil').hidden=true;$('sheet').replaceChildren()}
+function hide(){$('veil').hidden=true;$('sheet').replaceChildren()}
+// ফোনের ব্যাক বাটন: আগে খোলা ফর্ম বন্ধ হবে, তারপর আগের পাতা
+function close(){if($('veil').hidden)return;hide();if(history.state&&history.state.sheet)history.back()}
+addEventListener('popstate',()=>{if(!$('veil').hidden)hide()});
 function open(title,fields,onSave,onDelete){
   const err=el('div',{className:'due'});
   const save=onSave&&btn('সেভ করুন',async()=>{save.disabled=true;const bad=await onSave();if(bad){err.textContent=bad;save.disabled=false}else close()},'main');
   let sure=false;
   const del=onDelete&&btn('মুছুন',async()=>{if(!sure){sure=true;del.textContent='আবার চাপলে মুছে যাবে';return}await onDelete();close()},'due');
   $('sheet').replaceChildren(el('strong',{},title),...fields,err,el('div',{className:save?'two':'col'},btn(save?'বাতিল':'বন্ধ করুন',close),save||''),del||'');
+  if($('veil').hidden)history.pushState({sheet:1},'');
   $('veil').hidden=false;
 }
 const picker=()=>el('select',{ariaLabel:'কার সাথে'},el('option',{value:''},'— কার সাথে? —'),people().map(p=>el('option',{value:p.id},p.name)));
@@ -168,7 +172,7 @@ function editPerson(p){
   open(p?'তথ্য বদলান':'নতুন ব্যক্তি / দোকান',[n,ph],async()=>{
     if(!n.value.trim())return 'নাম লিখুন।';
     await col.doc(p?p.id:'s-'+uid()).set({t:'shop',name:n.value.trim(),phone:ph.value.trim()})},
-    p&&(async()=>{for(const m of all('month').filter(m=>m.shop===p.id))await col.doc(m.id).delete();await col.doc(p.id).delete();history.back()}));
+    p&&(async()=>{for(const m of all('month').filter(m=>m.shop===p.id))await col.doc(m.id).delete();await col.doc(p.id).delete()}));
 }
 function editNote(x){
   const t=input('শিরোনাম',x?x.title:''),b=el('textarea',{placeholder:'এখানে লিখুন…',ariaLabel:'লেখা',value:x?x.body:''}),id=x?x.id:'n-'+uid();
@@ -249,12 +253,32 @@ const PAGES={
   }
 };
 const TITLES={people:'ব্যক্তিগত লেনদেন',paid:'টাকা দিয়েছি',all:'সব লেনদেন',notes:'সাধারণ নোট',qr:'আমার QR কোড',settings:'সেটিংস'};
+// সপ্তাহ শুরু শনিবার থেকে
+const weekStart=d=>{const x=new Date(d+'T00:00');x.setDate(x.getDate()-(x.getDay()+1)%7);return iso(x)};
+const short=d=>new Date(d+'T00:00').toLocaleDateString('bn-BD',{day:'numeric',month:'short'});
+const count=l=>bn(l.filter(x=>x.k==='buy').length)+'টি জিনিস';
+const periodRow=(title,l,sub)=>row(title,tk(sumOf(l,'buy')),null,(sub?sub+' · ':'')+count(l)+' · দিয়েছি '+tk(sumOf(l,'pay')));
+function summary(list){
+  const t=iso(new Date()),since=from=>list.filter(x=>x.d>=from&&x.d<=t);
+  return box([row('সদাইয়ের হিসাব','',null,'ডান পাশে কত টাকার সদাই নিয়েছি','head'),
+    periodRow('আজ',since(t)),periodRow('এ সপ্তাহে',since(weekStart(t))),periodRow('এ মাসে',since(t.slice(0,7)+'-01')),periodRow('এ বছরে',since(t.slice(0,4)+'-01-01')),periodRow('শুরু থেকে',list)]);
+}
+function reportPage(p){
+  const list=entries(p.id);
+  if(!list.length)return [empty('এখনো কোনো লেনদেন নেই।')];
+  const group=key=>{const g={};list.forEach(x=>(g[key(x.d)]=g[key(x.d)]||[]).push(x));return Object.keys(g).sort().reverse().map(k=>[k,g[k]])};
+  const months=group(d=>d.slice(0,7)).map(([m,l])=>periodRow(new Date(m+'-01T00:00').toLocaleDateString('bn-BD',{month:'long',year:'numeric'}),l));
+  const weeks=group(weekStart).map(([w,l])=>{const e=new Date(w+'T00:00');e.setDate(e.getDate()+6);return periodRow(short(w)+' – '+short(iso(e)),l,w.slice(0,4).replace(/\d/g,n=>'০১২৩৪৫৬৭৮৯'[n]))});
+  return [sums(tk(sumOf(list,'buy')),'মোট নিয়েছি',tk(sumOf(list,'pay')),'মোট দিয়েছি'),
+    box([row('মাস অনুযায়ী','',null,'','head'),...months]),box([row('সপ্তাহ অনুযায়ী (শনি – শুক্র)','',null,'','head'),...weeks])];
+}
 function personPage(p){
   const list=entries(p.id),days={};let run=0;list.forEach(x=>(days[x.d]=days[x.d]||[]).push(x));
   const pages=Object.keys(days).sort().map(d=>{run=Math.round((run+bal(days[d]))*100)/100;
     return box([row(dayName(d),sumOf(days[d],'buy')?'নিয়েছি '+tk(sumOf(days[d],'buy')):''),...days[d].map(x=>row(x.n,(x.k==='pay'?'− ':'')+tk(x.a),()=>editEntry(x),'',x.k==='pay'?'got':'')),row('এদিন শেষে',balText(run),null,'',balCls(run))])}).reverse();
   return [sums(tk(sumOf(list,'buy')),'মোট নিয়েছি',tk(sumOf(list,'pay')),'মোট দিয়েছি'),el('h2',{className:balCls(bal(list)),style:'margin:0;text-align:center'},balText(bal(list))),
     el('div',{className:'two'},btn('+ নিলাম',()=>addBuy(p.id),'main'),btn('টাকা দিলাম',()=>addPay(p.id))),
+    summary(list),btn('মাস ও সপ্তাহ অনুযায়ী হিসাব',()=>go('r/'+p.id)),
     pages.length?pages:empty('এখনো কোনো লেনদেন নেই।'),btn('হিসাবের মেসেজ পাঠান',()=>send(p.id)),btn('নাম / নম্বর বদলান বা মুছুন',()=>editPerson(p))];
 }
 
@@ -280,14 +304,15 @@ function render(){
   if(locked){close();lockScreen();return}
   $('lock').replaceChildren();
   if(!user||!ready)return;
-  const h=location.hash.slice(1),person=h.startsWith('p/')?docs[h.slice(2)]:null,key=person?null:(PAGES[h]?h:'');
-  const head=key===''?[btn(p.name||'আমার নাম লিখুন',()=>go('settings'))]:[el('button',{className:'back',ariaLabel:'পিছনে',onclick:()=>history.back()},'←'),el('h1',{},person?person.name:TITLES[key])];
+  if(/^#[pr]\//.test(location.hash)&&!docs[location.hash.slice(3)])history.replaceState(history.state,'','#');
+  const h=location.hash.slice(1),person=/^[pr]\//.test(h)?docs[h.slice(2)]:null,report=h.startsWith('r/'),key=person?null:(PAGES[h]?h:'');
+  const head=key===''?[btn(p.name||'আমার নাম লিখুন',()=>go('settings'))]:[el('button',{className:'back',ariaLabel:'পিছনে',onclick:()=>history.back()},'←'),el('h1',{},person?person.name+(report?' · রিপোর্ট':''):TITLES[key])];
   const nav=(ic,label,to,on)=>el('button',{className:on?'on':'',onclick:()=>go(to)},icon(ic),label);
-  $('app').replaceChildren(el('header',{},head),el('div',{className:'page'},person?personPage({id:h.slice(2),...person}):PAGES[key]()),
+  $('app').replaceChildren(el('header',{},head),el('div',{className:'page'},person?(report?reportPage:personPage)({id:h.slice(2),...person}):PAGES[key]()),
     key===''||key==='people'?el('button',{id:'fab',className:'main',onclick:()=>editPerson()},'+ নতুন'):'',
     el('nav',{},nav('home','আমার হিসাব','',key!=='settings'),nav('gear','সেটিংস','settings',key==='settings')));
 }
-addEventListener('hashchange',()=>{close();render();scrollTo(0,0)});
+addEventListener('hashchange',()=>{hide();render();scrollTo(0,0)});
 let away=0;
 document.addEventListener('visibilitychange',()=>{if(document.hidden)away=Date.now();else if(away&&Date.now()-away>60000&&prof().pin){unlocked=false;render()}});
 
