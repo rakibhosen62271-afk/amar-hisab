@@ -117,7 +117,8 @@ const ICONS={
   gear:'M4 7h16M4 12h16M4 17h16',
   electric:'M13 2L4 14h7l-1 8 10-12h-7z',
   grocery:'M5 8h14l-1 13H6zM9 8V6a3 3 0 0 1 6 0v2',
-  other:'M12 3l9 5v8l-9 5-9-5V8zM3 8l9 5 9-5M12 13v8'
+  other:'M12 3l9 5v8l-9 5-9-5V8zM3 8l9 5 9-5M12 13v8',
+  store:'M4 9l1-5h14l1 5M4 9v10h16V9M3 9h18M9 19v-6h6v6'
 };
 function icon(name){const ns='http://www.w3.org/2000/svg',s=document.createElementNS(ns,'svg'),p=document.createElementNS(ns,'path');s.setAttribute('viewBox','0 0 24 24');s.setAttribute('aria-hidden','true');p.setAttribute('d',ICONS[name]);s.append(p);return s}
 
@@ -133,6 +134,9 @@ const balText=v=>v>0?L('দেবো ','পাবো ')+tk(v):v<0?L('পাব�
 const balCls=v=>v>0?'due':v<0?'got':'';
 const pname=id=>(docs[id]||{}).name||'';
 const people=()=>all('shop').sort((a,b)=>a.name.localeCompare(b.name,'bn'));
+// পুরোনো যেসব ব্যক্তি/দোকানের ধরন লেখা নেই, তাদের 'দোকান' ধরা হয়, কারণ এই অ্যাপ প্রথমে সেভাবেই শুরু হয়েছিল
+const kindOf=p=>p.kind||'store';
+const listFor=kind=>people().filter(p=>biz()||!kind||kindOf(p)===kind);
 
 /* ফর্ম */
 function hide(){$('veil').hidden=true;$('sheet').replaceChildren()}
@@ -182,11 +186,12 @@ function editEntry(x){
     await col.doc(x.doc).set({e:{[x.id]:{n:n.value.trim(),a:num(a.value)}}})},
     ()=>col.doc(x.doc).set({e:{[x.id]:null}}));
 }
-function editPerson(p){
-  const n=input(L('নাম (ব্যক্তি বা দোকান)','কাস্টমারের নাম'),p?p.name:''),ph=input('মোবাইল নম্বর (না দিলেও হবে)',p?p.phone||'':'','tel');
-  open(p?'তথ্য বদলান':L('নতুন ব্যক্তি / দোকান','নতুন কাস্টমার'),[n,ph],async()=>{
+function editPerson(p,kind){
+  const k=p?kindOf(p):(biz()?'cust':kind);
+  const n=input(biz()?'কাস্টমারের নাম':k==='store'?'দোকানের নাম':'ব্যক্তির নাম',p?p.name:''),ph=input('মোবাইল নম্বর (না দিলেও হবে)',p?p.phone||'':'','tel');
+  open(p?'তথ্য বদলান':biz()?'নতুন কাস্টমার':k==='store'?'নতুন দোকান':'নতুন ব্যক্তি',[n,ph],async()=>{
     if(!n.value.trim())return 'নাম লিখুন।';
-    await col.doc(p?p.id:'s-'+uid()).set({t:'shop',name:n.value.trim(),phone:ph.value.trim()})},
+    await col.doc(p?p.id:'s-'+uid()).set({t:'shop',kind:k,name:n.value.trim(),phone:ph.value.trim()})},
     p&&(async()=>{for(const m of all('month').filter(m=>m.shop===p.id))await col.doc(m.id).delete();await col.doc(p.id).delete()}));
 }
 function editNote(x){
@@ -216,19 +221,24 @@ const shrink=file=>new Promise((ok,no)=>{const img=new Image(),url=URL.createObj
   img.onerror=()=>{URL.revokeObjectURL(url);no()};img.src=url});
 function editItem(cat,x){
   const n=input('মালের নাম',x?x.name:''),info=input('পরিমাণ বা বিবরণ (যেমন ১ কেজি)',x?x.info:''),p=money('দাম (টাকা)',x?String(x.price):'');
-  const file=el('input',{type:'file',accept:'image/*',ariaLabel:'মালের ছবি'});
-  open(x?'মাল বদলান':'নতুন মাল · '+CATS[cat],[n,info,p,el('span',{},x&&x.img?'নতুন ছবি দিতে চাইলে বাছুন':'মালের ছবি'),file],async()=>{
-    if(!n.value.trim()||!(num(p.value)>0))return 'নাম ও দাম ঠিকভাবে লিখুন।';
+  const file=el('input',{type:'file',accept:'image/*',ariaLabel:'মালের ছবি'}),err=el('div',{className:'due'});
+  const save=async withPhoto=>{
+    if(!n.value.trim()||!(num(p.value)>0)){err.textContent='নাম ও দাম ঠিকভাবে লিখুন।';return}
     let img=x?x.img||'':'';
-    if(file.files[0]){try{img=await shrink(file.files[0])}catch(e){return 'ছবিটা খোলা যায়নি। অন্য ছবি দিন।'}
-      if(img.length>700000)return 'ছবিটা অনেক বড়। কেটে (crop) আবার দিন।'}
-    await col.doc(x?x.id:'i-'+uid()).set({t:'item',cat,name:n.value.trim(),info:info.value.trim(),price:num(p.value),img,at:x?x.at:Date.now()})},
-    x&&(()=>col.doc(x.id).delete()));
+    if(withPhoto&&file.files[0]){try{img=await shrink(file.files[0])}catch(e){err.textContent='ছবিটা খোলা যায়নি। অন্য ছবি দিন।';return}
+      if(img.length>700000){err.textContent='ছবিটা অনেক বড়। কেটে (crop) আবার দিন।';return}}
+    else if(withPhoto&&!img){err.textContent='একটা ছবি বাছুন, অথবা "ছবি ছাড়া সেভ করুন" চাপুন।';return}
+    await col.doc(x?x.id:'i-'+uid()).set({t:'item',cat,name:n.value.trim(),info:info.value.trim(),price:num(p.value),img,at:x?x.at:Date.now()});close()};
+  let sure=false;
+  const del=x&&btn('মুছুন',async()=>{if(!sure){sure=true;del.textContent='আবার চাপলে মুছে যাবে';return}await col.doc(x.id).delete();close()},'due');
+  $('sheet').replaceChildren(el('strong',{},x?'মাল বদলান':'নতুন মাল · '+CATS[cat]),n,info,p,el('span',{},'মালের ছবি (না দিলেও হবে)'),file,err,
+    el('div',{className:'two'},btn('বাতিল',close),btn('ছবি ছাড়া সেভ করুন',()=>save(false))),btn('ছবিসহ সেভ করুন',()=>save(true),'main'),del||'');
+  if($('veil').hidden)history.pushState({sheet:1},'');
+  $('veil').hidden=false;
 }
 function catPage(cat){
   const list=goods(cat);
-  return [btn('+ নতুন মাল যোগ করুন',()=>editItem(cat),'main'),list.length?el('div',{className:'goods'},list.map(x=>el('button',{type:'button',className:'good',onclick:()=>editItem(cat,x)},
-    x.img?el('img',{src:x.img,alt:x.name}):el('span',{className:'ph'},'ছবি নেই'),el('span',{},x.name),x.info?el('small',{},x.info):'',el('b',{},tk(x.price))))):empty('এখনো কোনো মাল যোগ করা হয়নি।')];
+  return [btn('+ নতুন মাল যোগ করুন',()=>editItem(cat),'main'),list.length?box(list.map(x=>row(x.name+(x.info?' · '+x.info:''),tk(x.price),()=>editItem(cat,x)))):empty('এখনো কোনো মাল যোগ করা হয়নি।')];
 }
 function slider(){
   const list=goods().filter(x=>x.img).slice(0,10);
@@ -250,27 +260,29 @@ const row=(title,right,fn,sub,cls,av)=>el(fn?'button':'div',{className:'row',onc
 const box=kids=>el('div',{className:'box'},kids);
 const empty=t=>el('p',{className:'mute'},t);
 const sums=(a,at,b,bt)=>box([el('div',{className:'sums'},el('div',{className:'due'},el('b',{},a),at),el('div',{className:'got'},el('b',{},b),bt))]);
-function personRows(filter){
-  const list=people().filter(p=>p.name.toLowerCase().includes(filter.toLowerCase()));
-  if(!list.length)return empty(filter?'এই নামে কেউ নেই।':'"+ নতুন" চেপে প্রথম ব্যক্তি বা দোকান যোগ করুন।');
+function personRows(filter,kind){
+  const list=listFor(kind).filter(p=>p.name.toLowerCase().includes(filter.toLowerCase()));
+  if(!list.length)return empty(filter?'এই নামে কেউ নেই।':kind==='store'?'"+ নতুন দোকান" চেপে প্রথম দোকান যোগ করুন।':'"+ নতুন" চেপে প্রথম ব্যক্তি যোগ করুন।');
   return box(list.map(p=>{const v=bal(entries(p.id));return row(p.name,balText(v),()=>go('p/'+p.id),'',balCls(v),p.name.trim()[0])}));
 }
-function searchList(){
-  const holder=el('div',{},personRows(find)),s=input('খোঁজ',find,'search');
-  s.oninput=()=>{find=s.value;holder.replaceChildren(personRows(find))};
+function searchList(kind){
+  const holder=el('div',{},personRows(find,kind)),s=input('খোঁজ',find,'search');
+  s.oninput=()=>{find=s.value;holder.replaceChildren(personRows(find,kind))};
   return [s,holder];
 }
-function totals(){let owe=0,get=0;people().forEach(p=>{const v=bal(entries(p.id));if(v>0)owe+=v;else get-=v});return sums(tk(owe),L('মোট দেবো','মোট পাবো'),tk(get),L('মোট পাবো','মোট দেবো'))}
+function totals(kind){let owe=0,get=0;listFor(kind).forEach(p=>{const v=bal(entries(p.id));if(v>0)owe+=v;else get-=v});return sums(tk(owe),L('মোট দেবো','মোট পাবো'),tk(get),L('মোট পাবো','মোট দেবো'))}
 const PHONE='@phone.amar-hisab-719c2.firebaseapp.com';
 function loginId(v){if(v.includes('@'))return v;const d=eng(v).replace(/\D/g,'').replace(/^88/,'');return /^01\d{9}$/.test(d)?d+PHONE:''}
 const PAGES={
   '':()=>{
     const tile=(ic,label,fn)=>el('button',{className:'tile',onclick:fn},icon(ic),label);
-    return [!prof().mode&&!people().length?modeCard():'',box([el('div',{className:'grid'},tile('people',L('ব্যক্তিগত লেনদেন','কাস্টমার'),()=>go('people')),tile('pay',L('টাকা দিয়েছি','টাকা পেয়েছি'),()=>go('paid')),tile('note','সাধারণ নোট',()=>go('notes')),
+    const first=biz()?[tile('people','কাস্টমার',()=>go('people'))]:[tile('people','ব্যক্তিগত লেনদেন',()=>go('people')),tile('store','দোকানের বাকি',()=>go('stores'))];
+    return [!prof().mode&&!people().length?modeCard():'',box([el('div',{className:'grid'},...first,tile('pay',L('টাকা দিয়েছি','টাকা পেয়েছি'),()=>go('paid')),tile('note','সাধারণ নোট',()=>go('notes')),
       tile('qr','আমার QR কোড',()=>go('qr')),tile('chat','মেসেজ পাঠান',()=>send()),tile('list','সব লেনদেন',()=>go('all')),
       ...Object.entries(CATS).map(([k,label])=>tile(k,label,()=>go(k))))]),slider(),...searchList()];
   },
-  people:()=>[totals(),...searchList()],
+  people:()=>[totals('person'),...searchList('person')],
+  stores:()=>[totals('store'),...searchList('store')],
   electric:()=>catPage('electric'),
   grocery:()=>catPage('grocery'),
   other:()=>catPage('other'),
@@ -310,7 +322,7 @@ const PAGES={
       btn('লগআউট',()=>{$('pass').value='';go('');firebase.auth().signOut()},'due')];
   }
 };
-const TITLES={people:'ব্যক্তিগত লেনদেন',paid:'টাকা দিয়েছি',all:'সব লেনদেন',notes:'সাধারণ নোট',qr:'আমার QR কোড',settings:'সেটিংস',...CATS};
+const TITLES={people:'ব্যক্তিগত লেনদেন',stores:'দোকানের বাকি',paid:'টাকা দিয়েছি',all:'সব লেনদেন',notes:'সাধারণ নোট',qr:'আমার QR কোড',settings:'সেটিংস',...CATS};
 // সপ্তাহ শুরু শনিবার থেকে
 const weekStart=d=>{const x=new Date(d+'T00:00');x.setDate(x.getDate()-(x.getDay()+1)%7);return iso(x)};
 const short=d=>new Date(d+'T00:00').toLocaleDateString('bn-BD',{day:'numeric',month:'short'});
@@ -364,10 +376,10 @@ function render(){
   if(!user||!ready)return;
   if(/^#[pr]\//.test(location.hash)&&!docs[location.hash.slice(3)])history.replaceState(history.state,'','#');
   const h=location.hash.slice(1),person=/^[pr]\//.test(h)?docs[h.slice(2)]:null,report=h.startsWith('r/'),key=person?null:(PAGES[h]?h:'');
-  const head=key===''?[btn(p.name||'আমার নাম লিখুন',()=>go('settings'))]:[el('button',{className:'back',ariaLabel:'পিছনে',onclick:()=>history.back()},'←'),el('h1',{},person?person.name+(report?' · রিপোর্ট':''):key==='people'?L(TITLES.people,'কাস্টমার'):key==='paid'?L(TITLES.paid,'টাকা পেয়েছি'):TITLES[key])];
+  const head=key===''?[btn(p.name||'আমার নাম লিখুন',()=>go('settings'))]:[el('button',{className:'back',ariaLabel:'পিছনে',onclick:()=>history.back()},'←'),el('h1',{},person?person.name+(report?' · রিপোর্ট':''):key==='people'?L(TITLES.people,'কাস্টমার'):key==='stores'?TITLES.stores:key==='paid'?L(TITLES.paid,'টাকা পেয়েছি'):TITLES[key])];
   const nav=(ic,label,to,on)=>el('button',{className:on?'on':'',onclick:()=>go(to)},icon(ic),label);
   $('app').replaceChildren(el('header',{},head),el('div',{className:'page'},person?(report?reportPage:personPage)({id:h.slice(2),...person}):PAGES[key]()),
-    key===''||key==='people'?el('button',{id:'fab',className:'main',onclick:()=>editPerson()},'+ নতুন'):'',
+    key==='people'||key==='stores'?el('button',{id:'fab',className:'main',onclick:()=>editPerson(undefined,key==='stores'?'store':'person')},key==='stores'?'+ নতুন দোকান':'+ নতুন'):'',
     el('nav',{},nav('home','আমার হিসাব','',key!=='settings'),nav('gear','সেটিংস','settings',key==='settings')));
 }
 addEventListener('hashchange',()=>{hide();render();scrollTo(0,0)});
